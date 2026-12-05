@@ -85,7 +85,7 @@ def webhook():
 
 ❤️ حياك الله، نورت البوت 🚀"""
         requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": welcome_text})
-    elif text in ["📦 طلباتي", "طلباتي"]:
+
         elif text in ["/هدف1", "/هدف2", "/هدف3", "/هدف4", "/ستوب"]:
             if last_deal_id and CHANNEL_ID:
                 if "ستوب" in text:
