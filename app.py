@@ -1,42 +1,91 @@
 import os
-from flask import Flask, request
 import requests
+from flask import Flask, request
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHAT_IDS = os.environ.get("CHAT_ID", "").split(",")
-API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 app = Flask(__name__)
 
-last_msgs = {}
+TOKEN = os.environ.get("BOT_TOKEN")
+CHAT_ID = os.environ.get("CHAT_ID")
+CHANNEL_ID = os.environ.get("CHANNEL_ID")
+URL = f"https://api.telegram.org/bot{TOKEN}/"
+WEBHOOK_URL = "https://mohby-bot.onrender.com/webhook"
 
-def send_to_all(text, is_new=False):
-    new_ids = {}
-    for chat_id in CHAT_IDS:
-        chat_id = chat_id.strip()
-        if not chat_id:
-            continue
-        data = {"chat_id": chat_id, "text": text}
-        if not is_new and chat_id in last_msgs:
-            data["reply_to_message_id"] = last_msgs[chat_id]
-        r = requests.post(API + "/sendMessage", json=data).json()
-        if r.get("ok"):
-            new_ids[chat_id] = r["result"]["message_id"]
-    return new_ids
+last_deal_id = None
+last_deal_text = ""
 
+@app.route("/")
+def home():
+    return "Bot is running!"
+
+# 1. هذا الرابط حق تريدنج فيو
+@app.route("/tradingview", methods=["POST"])
+def tradingview():
+    global last_deal_id, last_deal_text
+    data = request.get_json(force=True, silent=True) or {}
+
+    # تريدنج فيو يرسل كذا
+    symbol = data.get("symbol", "")
+    action = data.get("action", "")  # BUY او SELL
+    entry = data.get("entry", "")
+    tp1 = data.get("tp1", "")
+    tp2 = data.get("tp2", "")
+    tp3 = data.get("tp3", "")
+    tp4 = data.get("tp4", "")
+    sl = data.get("sl", "")
+
+    # شكل الصفقة في القناة - نفس شكل تريدنج فيو - 4 اهداف
+    deal_text = (
+        f"📊 صفقة جديدة - {symbol}\n\n"
+        f"{'🟢 شراء' if action.upper() == 'BUY' else '🔴 بيع'} {symbol}\n\n"
+        f"💰 الدخول: {entry}\n\n"
+        f"🎯 الأهداف:\n"
+        f"هدف 1: {tp1}\n"
+        f"هدف 2: {tp2}\n"
+        f"هدف 3: {tp3}\n"
+        f"هدف 4: {tp4}\n\n"
+        f"🛑 الستوب: {sl}"
+    )
+    last_deal_text = deal_text
+
+    # ينزل الصفقة في القناة
+    sent = requests.post(URL + "sendMessage", json={
+        "chat_id": CHANNEL_ID,
+        "text": deal_text
+    }).json()
+
+    if "result" in sent:
+        last_deal_id = sent["result"]["message_id"]
+
+    # يرسلك بالخاص
+    requests.post(URL + "sendMessage", json={
+        "chat_id": CHAT_ID,
+        "text": f"📢 صفقة جديدة من تريدنج فيو نزلت في القناة:\n\n{deal_text}\n\nاذا جابت هدف ارسل: /هدف1 او /هدف2 او /هدف3 او /هدف4 او /ستوب"
+    })
+    return "ok"
+
+# 2. هذا حق ردودك انت بالخاص
 @app.route("/webhook", methods=["POST"])
 def webhook():
-    global last_msgs
-    msg = request.data.decode("utf-8", errors="ignore")
-    if "[NEW]" in msg:
-        last_msgs = send_to_all(msg, is_new=True)
-    elif "[TP1]" in msg or "[TP2]" in msg or "[TP3]" in msg or "[TP4]" in msg or "[STOP]" in msg:
-        send_to_all(msg, is_new=False)
-    elif "[REPORT]" in msg or "[NEWS]" in msg or "[DAILY]" in msg:
-        send_to_all(msg, is_new=True)
-    else:
-        send_to_all(msg, is_new=True)
-    return "ok", 200
+    data = request.get_json()
+    if "message" in data:
+        msg = data["message"]
+        chat_id = msg["chat"]["id"]
+        text = msg.get("text", "").strip().lower()
 
-@app.route("/", methods=["GET"])
-def home():
-    return "Bot is running - 3 groups", 200
+        if text == "/start":
+            requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": "هلا فيك 😍 بوت الصفقات شغال مع تريدنج فيو - 4 اهداف"})
+        elif text in ["/هدف1", "/هدف2", "/هدف3", "/هدف4", "/ستوب"]:
+            if last_deal_id and CHANNEL_ID:
+                if "ستوب" in text:
+                    report = f"❌ تقرير الصفقة\n\n{last_deal_text}\n\nالنتيجة: ضرب الستوب 🛑"
+                else:
+                    report = f"✅ تقرير الصفقة\n\n{last_deal_text}\n\nالنتيجة: الصفقة جابت {text} 🎯🔥"
+                requests.post(URL + "sendMessage", json={"chat_id": CHANNEL_ID, "text": report, "reply_to_message_id": last_deal_id})
+                requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": "تم ✅ نزل التقرير في القناة"})
+    return "ok"
+
+with app.app_context():
+    try:
+        requests.post(URL + "setWebhook", json={"url": WEBHOOK_URL})
+    except:
+        pass
