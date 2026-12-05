@@ -23,9 +23,8 @@ def tradingview():
     global last_deal_id, last_deal_text
     data = request.get_json(force=True, silent=True) or {}
 
-    # تريدنج فيو يرسل كذا
     symbol = data.get("symbol", "")
-    action = data.get("action", "")  # BUY او SELL
+    action = data.get("action", "")
     entry = data.get("entry", "")
     tp1 = data.get("tp1", "")
     tp2 = data.get("tp2", "")
@@ -33,7 +32,6 @@ def tradingview():
     tp4 = data.get("tp4", "")
     sl = data.get("sl", "")
 
-    # شكل الصفقة في القناة - نفس شكل تريدنج فيو - 4 اهداف
     deal_text = (
         f"📊 صفقة جديدة - {symbol}\n\n"
         f"{'🟢 شراء' if action.upper() == 'BUY' else '🔴 بيع'} {symbol}\n\n"
@@ -47,7 +45,6 @@ def tradingview():
     )
     last_deal_text = deal_text
 
-    # ينزل الصفقة في القناة
     sent = requests.post(URL + "sendMessage", json={
         "chat_id": CHANNEL_ID,
         "text": deal_text
@@ -56,7 +53,6 @@ def tradingview():
     if "result" in sent:
         last_deal_id = sent["result"]["message_id"]
 
-    # يرسلك بالخاص
     requests.post(URL + "sendMessage", json={
         "chat_id": CHAT_ID,
         "text": f"📢 صفقة جديدة من تريدنج فيو نزلت في القناة:\n\n{deal_text}\n\nاذا جابت هدف ارسل: /هدف1 او /هدف2 او /هدف3 او /هدف4 او /ستوب"
@@ -66,14 +62,14 @@ def tradingview():
 # 2. هذا حق ردودك انت بالخاص
 @app.route("/webhook", methods=["POST"])
 def webhook():
-    data = request.get_json()
+    data = request.get_json(force=True, silent=True) or {}
     if "message" in data:
         msg = data["message"]
         chat_id = msg["chat"]["id"]
         text = msg.get("text", "").strip().lower()
 
-    if text == "/start":
-        welcome_text = """👋 أهلاً فيك في بوت حساب الحملات 💼🔥
+        if text == "/start":
+            welcome_text = """👋 أهلاً فيك في بوت حساب الحملات 💼🔥
 أنا هنا أخلي شغلك أسهل وأسرع!
 
 ✨ وش أقدر أسوي لك؟
@@ -84,7 +80,7 @@ def webhook():
 🚀 جاهز تبدأ؟ اختر من تحت وخلّ الباقي علي!
 
 ❤️ حياك الله، نورت البوت 🚀"""
-        requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": welcome_text})
+            requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": welcome_text})
 
         elif text in ["/هدف1", "/هدف2", "/هدف3", "/هدف4", "/ستوب"]:
             if last_deal_id and CHANNEL_ID:
