@@ -21,28 +21,34 @@ def home():
 @app.route("/tradingview", methods=["POST"])
 def tradingview():
     global last_deal_id, last_deal_text
+    raw = request.get_data(as_text=True) or ""
     data = request.get_json(force=True, silent=True) or {}
+    
+    # اذا وصل JSON كامل
+    if isinstance(data, dict) and data.get("symbol"):
+        symbol = data.get("symbol", "")
+        action = data.get("action", "")
+        entry = data.get("entry", "")
+        tp1 = data.get("tp1", "")
+        tp2 = data.get("tp2", "")
+        tp3 = data.get("tp3", "")
+        tp4 = data.get("tp4", "")
+        sl = data.get("sl", "")
+        deal_text = (
+            f"📊 صفقة جديدة - {symbol}\n\n"
+            f"{'🟢 شراء' if action.upper() == 'BUY' else '🔴 بيع'} {symbol}\n\n"
+            f"💰 الدخول: {entry}\n\n"
+            f"🎯 الأهداف:\n"
+            f"هدف 1: {tp1}\n"
+            f"هدف 2: {tp2}\n"
+            f"هدف 3: {tp3}\n"
+            f"هدف 4: {tp4}\n\n"
+            f"🛑 الستوب: {sl}"
+        )
+    else:
+        # اذا وصل نص عادي من {{alert_message}} ارسله مثل ما هو
+        deal_text = raw.strip() if raw.strip() else "وصل تنبيه من تريدنج فيو بدون نص"
 
-    symbol = data.get("symbol", "")
-    action = data.get("action", "")
-    entry = data.get("entry", "")
-    tp1 = data.get("tp1", "")
-    tp2 = data.get("tp2", "")
-    tp3 = data.get("tp3", "")
-    tp4 = data.get("tp4", "")
-    sl = data.get("sl", "")
-
-    deal_text = (
-        f"📊 صفقة جديدة - {symbol}\n\n"
-        f"{'🟢 شراء' if action.upper() == 'BUY' else '🔴 بيع'} {symbol}\n\n"
-        f"💰 الدخول: {entry}\n\n"
-        f"🎯 الأهداف:\n"
-        f"هدف 1: {tp1}\n"
-        f"هدف 2: {tp2}\n"
-        f"هدف 3: {tp3}\n"
-        f"هدف 4: {tp4}\n\n"
-        f"🛑 الستوب: {sl}"
-    )
     last_deal_text = deal_text
 
     sent = requests.post(URL + "sendMessage", json={
