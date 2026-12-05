@@ -73,7 +73,29 @@ def webhook():
         text = msg.get("text", "").strip().lower()
 
         if text == "/start":
-            requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": "هلا فيك 😍 بوت الصفقات شغال مع تريدنج فيو - 4 اهداف"})
+                welcome_text = """━━━━━━━━━━━━━━━
+😍🔥 هلا فيك نورت بوت محبي 🔥😍
+━━━━━━━━━━━━━━━
+
+🤖 أنا بوت صفقات محبي
+أرسل لك صفقات التداول أول بأول من تريدنج فيو
+
+🎯 4 أهداف واضحة
+🛡️ ستوب لوس يحمي راس مالك
+⚡ صفقات دقيقة وسريعة
+💪 بدون لف ودوران
+
+━━━━━━━━━━━━━━━
+📢 تابع كل جديد في قناتنا 👇
+https://t.me/+Nvwy_6yPjEVjZDY8
+
+💬 للتواصل والاستفسار والاشتراك:
+@Lovers6777
+━━━━━━━━━━━━━━━
+
+❤️ حياك الله يا بطل، وبالتوفيق لنا جميعاً 🚀"""
+
+    requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": welcome_text})
         elif text in ["/هدف1", "/هدف2", "/هدف3", "/هدف4", "/ستوب"]:
             if last_deal_id and CHANNEL_ID:
                 if "ستوب" in text:
