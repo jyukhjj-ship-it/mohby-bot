@@ -161,18 +161,15 @@ def webhook():
     deal_id = get_deal_id(text)
     if deal_id and is_update(text):
         reply_map = deals.get(deal_id, last_deal_ids)
-        # كل التحديثات - ستوب و TP - ترسل مثل ما جاية من تريدينق فيو بدون اعادة صياغة
-        # عشان تجي نفس وزنة محبي 100%
         send_to_all_channels(text, reply_to_map=reply_map)
-        elif deal_id:
+    elif deal_id:
         last_deal_text = text
         last_deal_ids = send_to_all_channels(text)
         deals[deal_id] = last_deal_ids
         deal_texts[deal_id] = text
     else:
         send_to_all_channels(text)
-    return jsonify({"ok": True})
-
+                return jsonify({"ok": True})
 @app.route("/", methods=["GET"])
 def home(): return "Bot is running"
 
