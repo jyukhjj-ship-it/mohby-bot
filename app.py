@@ -1,109 +1,112 @@
-import os
-import requests
-from flask import Flask, request
+import os, re, requests
+from flask import Flask, request, jsonify
 
 app = Flask(__name__)
 
 TOKEN = os.environ.get("BOT_TOKEN")
-CHAT_ID = os.environ.get("CHAT_ID")
+CHAT_ID = os.environ.get("CHAT_ID", "")
 CHANNEL_ID = os.environ.get("CHANNEL_ID", "")
-# يقسم الثلاث قنوات، ويمسح المسافات تلقائيا
-CHANNEL_IDS = [x.strip() for x in CHANNEL_ID.split(",") if x.strip()]
-URL = f"https://api.telegram.org/bot{TOKEN}/"
+CHANNEL_IDS = [c.strip() for c in CHANNEL_ID.split(",") if c.strip()]
 WEBHOOK_URL = "https://mohby-bot.onrender.com/webhook"
+URL = f"https://api.telegram.org/bot{TOKEN}/"
 
-last_deal_id = None
 last_deal_text = ""
-# نحفظ رسالة كل قناة عشان الرد يروح صح
 last_deal_ids = {}
 
 def send_to_all_channels(text, reply_to_map=None):
-    results = {}
-    for cid in CHANNEL_IDS:
-        payload = {"chat_id": cid, "text": text}
-        if reply_to_map and cid in reply_to_map:
-            payload["reply_to_message_id"] = reply_to_map[cid]
+    ids = {}
+    for ch in CHANNEL_IDS:
+        payload = {"chat_id": ch, "text": text}
+        if reply_to_map and ch in reply_to_map:
+            payload["reply_to_message_id"] = reply_to_map[ch]
         try:
-            r = requests.post(URL + "sendMessage", json=payload).json()
-            if "result" in r:
-                results[cid] = r["result"]["message_id"]
+            r = requests.post(URL + "sendMessage", json=payload, timeout=10).json()
+            if r.get("ok"):
+                ids[ch] = r["result"]["message_id"]
         except:
             pass
-    return results
+    return ids
 
-@app.route("/")
-def home():
-    return "Bot is running!"
-
-# 1. هذا الرابط حق تريدنج فيو
-@app.route("/tradingview", methods=["POST"])
-def tradingview():
-    global last_deal_id, last_deal_text, last_deal_ids
-    raw = request.get_data(as_text=True) or ""
-    
-    # نرسل نص تريدنج فيو مثل ما هو بالضبط، بدون اي تعديل او اضافة
-    deal_text = raw.strip() if raw.strip() else "وصل تنبيه من تريدنج فيو بدون نص"
-
-    last_deal_text = deal_text
-
-    # يرسل للثلاث قنوات كلهم - نظيف بدون زوايد
-    last_deal_ids = send_to_all_channels(deal_text)
-    if last_deal_ids:
-        last_deal_id = list(last_deal_ids.values())[0]
-
-    # رسالة الخاص عندك - نظيفة نفس القناة بالضبط
-    if CHAT_ID:
-        requests.post(URL + "sendMessage", json={
-            "chat_id": CHAT_ID,
-            "text": deal_text
-        })
-    return "ok"
-
-# 2. هذا حق ردودك انت بالخاص
 @app.route("/webhook", methods=["POST"])
 def webhook():
+    global last_deal_text, last_deal_ids
     data = request.get_json(force=True, silent=True) or {}
-    if "message" in data:
-        msg = data["message"]
-        chat_id = msg["chat"]["id"]
-        text = msg.get("text", "").strip().lower()
 
-        if text == "/start":
-            welcome_text = """━━━━━━━━━━━━━━━
-😍🔥 هلا فيك نورت بوت محبي 🔥😍
-━━━━━━━━━━━━━━━
+    if "text" in data and "message" not in data:
+        text = data.get("text", "")
+        if "[ID:" in text:
+            last_deal_text = text
+            last_deal_ids = send_to_all_channels(text)
+        else:
+            send_to_all_channels(text)
+        return jsonify({"ok": True})
 
-🤖 أنا بوت صفقات محبي
-أرسل لك صفقات التداول أول بأول من تريدنج فيو
+    msg = data.get("message", {})
+    text = msg.get("text", "").strip()
+    chat_id = str(msg.get("chat", {}).get("id", ""))
 
-🎯 4 أهداف واضحة
-🛡️ ستوب لوس يحمي راس مالك
-⚡ صفقات دقيقة وسريعة
-💪 بدون لف ودوران
+    if chat_id == CHAT_ID or CHAT_ID == "":
+        if text in ["/هدف1", "/هدف2", "/هدف3", "/هدف4", "/ستوب"]:
+            if last_deal_text and CHANNEL_IDS:
+                deal_id = ""
+                symbol = ""
+                tp_price = ""
+                m = re.search(r"\[(ID:[^\]]+)\]", last_deal_text)
+                if m:
+                    deal_id = m.group(1)
+                    parts = deal_id.split("-")
+                    if len(parts) >= 2:
+                        symbol = parts[1]
 
-━━━━━━━━━━━━━━━
-📢 تابع كل جديد في قناتنا 👇
-https://t.me/+Nvwy_6yPjEVjZDY8
-
-💬 للتواصل والاستفسار والاشتراك:
-@Lovers6777
-━━━━━━━━━━━━━━━
-
-❤️ حياك الله يا بطل، وبالتوفيق لنا جميعاً 🚀"""
-            requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": welcome_text})
-
-        elif text in ["/هدف1", "/هدف2", "/هدف3", "/هدف4", "/ستوب"]:
-            if last_deal_id and CHANNEL_IDS:
                 if "ستوب" in text:
-                    report = f"❌ تقرير الصفقة\n\n{last_deal_text}\n\nالنتيجة: ضرب الستوب 🛑"
+                    m2 = re.search(r"SL.*?:\s*([0-9.]+)", last_deal_text)
+                    if m2:
+                        tp_price = m2.group(1)
+                    report = (
+                        f"[{deal_id}]\n"
+                        f"🟥⬜⬜⬜ 0%\n"
+                        f"________________\n"
+                        f"🔥 ضرب الستوب 🛑\n"
+                        f"💰 {tp_price} | {symbol}\n"
+                        f"________________\n"
+                        f"🔥 معوضين خير، القادم أقوى"
+                    )
                 else:
-                    report = f"✅ تقرير الصفقة\n\n{last_deal_text}\n\nالنتيجة: الصفقة جابت {text} 🎯🔥"
-                send_to_all_channels(report, reply_to_map=last_deal_ids)
-                requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": "تم ✅ نزل التقرير في القنوات"})
-    return "ok"
+                    num = text.replace("/هدف", "")
+                    m2 = re.search(rf"TP{num}.*?:\s*([0-9.]+)", last_deal_text)
+                    if m2:
+                        tp_price = m2.group(1)
+                    bottoms = {
+                        "1": "🔥 بداية الغيث، اللي برا راح عليه\n👀 تابع القادم أقوى",
+                        "2": "🍾 من دخل معنا كسب\n🚀 باقي هدفين، لا تفوتك",
+                        "3": "🔥 قريبا نخلص، اللي ما دخل ندمان\n🚀 باقي هدف",
+                        "4": "🔥 قريبا نخلص، اللي ما دخل ندمان\n🚀 باقي هدف",
+                    }
+                    bars = {
+                        "1": ("🟩⬜⬜⬜", "25%"),
+                        "2": ("🟩🟩⬜⬜", "50%"),
+                        "3": ("🟩🟩🟩⬜", "75%"),
+                        "4": ("🟩🟩🟩🟩", "100%"),
+                    }
+                    bar, pct = bars[num]
+                    report = (
+                        f"[{deal_id}]\n"
+                        f"{bar} {pct}\n"
+                        f"________________\n"
+                        f"🔥 بوممم 🎯 TP{num} تحقق ✅ 🔥\n"
+                        f"💰 {tp_price} | {symbol}\n"
+                        f"________________\n"
+                        f"{bottoms[num]}"
+                    )
 
-with app.app_context():
-    try:
-        requests.post(URL + "setWebhook", json={"url": WEBHOOK_URL})
-    except:
-        pass
+                send_to_all_channels(report, reply_to_map=last_deal_ids)
+                requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": "تم ✅"})
+
+    return jsonify({"ok": True})
+
+@app.route("/", methods=["GET"])
+def home():
+    return "Bot is running"
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
