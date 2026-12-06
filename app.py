@@ -30,7 +30,12 @@ def send_to_all_channels(text, reply_to_map=None):
 @app.route("/webhook", methods=["POST"])
 def webhook():
     global last_deal_text, last_deal_ids
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(force=True, silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    raw = request.get_data(as_text=True)
+    if "text" not in data and raw:
+        data = {"text": raw}
 
     if "text" in data and "message" not in data:
         text = data.get("text", "")
