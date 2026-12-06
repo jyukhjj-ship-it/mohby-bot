@@ -9,7 +9,7 @@ CHANNEL_ID = os.environ.get("CHANNEL_ID", "")
 CHANNEL_IDS = [c.strip() for c in CHANNEL_ID.split(",") if c.strip()]
 URL = f"https://api.telegram.org/bot{TOKEN}/"
 
-# هنا نحفظ كل صفقة لحالها: ID -> {رسالة الدخول, نص الدخول}
+# كل صفقة لها ID ورقم رسالتها
 deals = {}
 deal_texts = {}
 last_deal_text = ""
@@ -44,27 +44,19 @@ def get_deal_id(text):
 
 def is_update(text):
     t = text.lower()
-    # يقبل أي صيغة: TP1 تحقق / تحقق TP1 / بووومم / ضرب الستوب / STOP
-    if "ضرب الستوب" in text or "ضرب ستوب" in text or "stop" in t:
+    if "ستوب" in text or "stop" in t or "sl" in t:
         return True
     if re.search(r"tp\s*\d", t) and ("تحقق" in text or "بوم" in text or "boom" in t or "✅" in text):
-        return True
-    if "tp1 تحقق" in text or "tp2 تحقق" in text or "tp3 تحقق" in text or "tp4 تحقق" in text:
         return True
     return False
 
 def build_report(deal_id, entry_text, update_text):
-    # نطلع العملة من الـ ID
     parts = deal_id.split("-")
     symbol = parts[1] if len(parts) >= 2 else ""
-
-    # ستوب ولا هدف؟
     if "ستوب" in update_text or "STOP" in update_text.upper():
         m2 = re.search(r"SL.*?:\s*([0-9.]+)", entry_text)
         tp_price = m2.group(1) if m2 else ""
         return f"[{deal_id}]\n🟥⬜⬜⬜ 0%\n________________\n🔥 ضرب الستوب 🛑\n💰 {tp_price} | {symbol}\n________________\n🔥 معوضين خير، القادم أقوى"
-
-    # رقم الهدف
     m_tp = re.search(r"TP\s*(\d)", update_text, re.IGNORECASE)
     num = m_tp.group(1) if m_tp else "1"
     m2 = re.search(rf"TP{num}.*?:\s*([0-9.]+)", entry_text)
@@ -96,7 +88,6 @@ def handle_telegram_update(data):
                 if chat_id not in CHANNEL_IDS:
                     send_msg(CHAT_ID, msg, build_add_btn("add_group", chat_id, "إضغط هنا لإرسال التنبيهات للمجموعة 📢"))
         return True
-
     cb = data.get("callback_query")
     if cb:
         try:
@@ -129,7 +120,6 @@ def handle_telegram_update(data):
             else:
                 send_msg(CHAT_ID, "ليس هناك مجموعة لحذفها!!! ☹")
         return True
-
     msg = data.get("message", {})
     text = (msg.get("text") or "").strip()
     chat_id = str(msg.get("chat", {}).get("id", ""))
@@ -145,17 +135,13 @@ def handle_telegram_update(data):
         else:
             send_msg(chat_id, "لا يوجد لديك قناة أو مجموعة مضافة ☹")
         return True
-
+    # يدوي احتياط، بس الأساسي توماتيك
     if text in ["/هدف1", "/هدف2", "/هدف3", "/هدف4", "/ستوب"]:
         if last_deal_text and CHANNEL_IDS:
             deal_id = get_deal_id(last_deal_text) or ""
-            # أهم سطر: نجيب رقم رسالة الدخول حق نفس الـ ID، مو آخر رسالة بشكل عام
             reply_map = deals.get(deal_id, last_deal_ids)
-            if "ستوب" in text:
-                fake_update = "ضرب الستوب"
-            else:
-                fake_update = f"TP{text.replace('/هدف','')} تحقق"
-            report = build_report(deal_id, last_deal_text, fake_update)
+            fake = "ضرب الستوب" if "ستوب" in text else f"TP{text.replace('/هدف','')} تحقق"
+            report = build_report(deal_id, last_deal_text, fake)
             send_to_all_channels(report, reply_to_map=reply_map)
             requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": "تم ✅"})
         return True
@@ -176,7 +162,7 @@ def webhook():
         return jsonify({"ok": True})
     deal_id = get_deal_id(text)
     if deal_id and is_update(text):
-        # هدف أو ستوب تلقائي: يأشر على نفس صفقة الدخول
+        # توماتيك: هدف او ستوب يرد على نفس صفقة الدخول
         entry_text = deal_texts.get(deal_id, last_deal_text)
         reply_map = deals.get(deal_id, last_deal_ids)
         report = build_report(deal_id, entry_text, text)
