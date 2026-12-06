@@ -8,6 +8,10 @@ CHANNEL_ID = os.environ.get("CHANNEL_ID", "")
 CHANNEL_IDS = [c.strip() for c in CHANNEL_ID.split(",") if c.strip()]
 URL = f"https://api.telegram.org/bot{TOKEN}/"
 
+# حفظ القروبات والقنوات بشكل منفصل + اسماءها
+GROUP_IDS = []
+CHAT_TITLES = {}
+
 deals = {}
 deal_texts = {}
 last_deal_text = ""
@@ -76,6 +80,8 @@ def handle_telegram_update(data):
     mcm = data.get("my_chat_member")
     if mcm:
         chat = mcm.get("chat", {}); new_member = mcm.get("new_chat_member", {}); status = new_member.get("status", ""); chat_type = chat.get("type", ""); chat_id = str(chat.get("id", "")); title = chat.get("title", "")
+        if title:
+            CHAT_TITLES[chat_id] = title
         # يدوي فقط - ما يضيف الا اذا ضغطت الزر
         if status in ("administrator", "member") and CHAT_ID:
             msg = f"chat Id = {chat_id}\ntitle = {title}\nchat type = {chat_type}"
@@ -90,20 +96,55 @@ def handle_telegram_update(data):
         except: d = {}
         cmd = d.get("command"); target_id = str(d.get("id", "")); from_id = str(cb.get("from", {}).get("id", ""))
         if CHAT_ID and from_id != str(CHAT_ID): return True
+
         if cmd == "add_channel":
             if target_id not in CHANNEL_IDS: CHANNEL_IDS.append(target_id)
             send_msg(CHAT_ID, "✅ تم إضافة القناة بنجاح")
         elif cmd == "add_group":
             if target_id not in CHANNEL_IDS: CHANNEL_IDS.append(target_id)
+            if target_id not in GROUP_IDS: GROUP_IDS.append(target_id)
             send_msg(CHAT_ID, "✅ تم إضافة المجموعة بنجاح")
-        elif cmd in ("del_channel", "del_group"):
-            if target_id in CHANNEL_IDS: CHANNEL_IDS.remove(target_id); send_msg(CHAT_ID, "تم الحذف 👍")
+        elif cmd == "show_del_groups":
+            if not GROUP_IDS:
+                send_msg(CHAT_ID, "لا يوجد قروبات مربوطة")
+            else:
+                buttons = []
+                for gid in GROUP_IDS:
+                    name = CHAT_TITLES.get(gid, gid)
+                    buttons.append([{"text": f"❌ {name} ({gid})", "callback_data": json.dumps({"command": "del_group", "id": gid})}])
+                send_msg(CHAT_ID, "اختر المجموعة اللي تبي تحذفها:", {"inline_keyboard": buttons})
+        elif cmd == "show_del_channels":
+            # القنوات = اللي في CHANNEL_IDS بس مو في GROUP_IDS
+            channels_only = [c for c in CHANNEL_IDS if c not in GROUP_IDS]
+            if not channels_only:
+                send_msg(CHAT_ID, "لا يوجد قنوات مربوطة")
+            else:
+                buttons = []
+                for cid in channels_only:
+                    name = CHAT_TITLES.get(cid, cid)
+                    buttons.append([{"text": f"❌ {name} ({cid})", "callback_data": json.dumps({"command": "del_channel", "id": cid})}])
+                send_msg(CHAT_ID, "اختر القناة اللي تبي تحذفها:", {"inline_keyboard": buttons})
+        elif cmd == "del_channel":
+            if target_id in CHANNEL_IDS: CHANNEL_IDS.remove(target_id)
+            send_msg(CHAT_ID, f"تم حذف القناة 👍\n{target_id}")
+        elif cmd == "del_group":
+            if target_id in CHANNEL_IDS: CHANNEL_IDS.remove(target_id)
+            if target_id in GROUP_IDS: GROUP_IDS.remove(target_id)
+            send_msg(CHAT_ID, f"تم حذف المجموعة 👍\n{target_id}")
         return True
+
     msg = data.get("message", {}); text = (msg.get("text") or "").strip(); chat_id = str(msg.get("chat", {}).get("id", ""))
     if text == "/start": send_msg(chat_id, "جاهز 🙂"); return True
     if text == "/id": send_msg(chat_id, f"chat Id = {chat_id}"); return True
     if text == "/settings":
-        send_msg(chat_id, "القنوات: " + ",".join(CHANNEL_IDS) if CHANNEL_IDS else "لا يوجد")
+        # من الخاص بس
+        if str(chat_id) != str(CHAT_ID):
+            return True
+        kb = {"inline_keyboard": [
+            [{"text": "❌ حذف معرف المجموعة", "callback_data": json.dumps({"command": "show_del_groups"})},
+             {"text": "❌ حذف معرف القناة", "callback_data": json.dumps({"command": "show_del_channels"})}]
+        ]}
+        send_msg(chat_id, "إعدادات البوت ⚙️\nاختر اللي تبي تحذفه:", kb)
         return True
     return True
 
