@@ -2,14 +2,12 @@ import os, re, json, requests
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
-
 TOKEN = os.environ.get("BOT_TOKEN")
 CHAT_ID = os.environ.get("CHAT_ID", "")
 CHANNEL_ID = os.environ.get("CHANNEL_ID", "")
 CHANNEL_IDS = [c.strip() for c in CHANNEL_ID.split(",") if c.strip()]
 URL = f"https://api.telegram.org/bot{TOKEN}/"
 
-# كل صفقة لها ID ورقم رسالتها
 deals = {}
 deal_texts = {}
 last_deal_text = ""
@@ -25,35 +23,38 @@ def send_to_all_channels(text, reply_to_map=None):
             r = requests.post(URL + "sendMessage", json=payload, timeout=10).json()
             if r.get("ok"):
                 ids[ch] = r["result"]["message_id"]
-        except:
-            pass
+        except: pass
     return ids
 
 def send_msg(chat_id, text, reply_markup=None):
     payload = {"chat_id": str(chat_id), "text": text}
-    if reply_markup:
-        payload["reply_markup"] = reply_markup
-    try:
-        requests.post(URL + "sendMessage", json=payload, timeout=10)
-    except:
-        pass
+    if reply_markup: payload["reply_markup"] = reply_markup
+    try: requests.post(URL + "sendMessage", json=payload, timeout=10)
+    except: pass
 
 def get_deal_id(text):
     m = re.search(r"\[ID:([^\]]+)\]", text)
     return m.group(1).strip() if m else None
 
 def is_update(text):
+    # اذا فيها دخول = صفقة دخول، مو تحديث
+    if "دخول" in text or "صفقة جديدة" in text:
+        return False
     t = text.lower()
-    if "ستوب" in text or "stop" in t or "sl" in t:
+    if "ضرب الستوب" in text or "ضرب ستوب" in text:
         return True
     if re.search(r"tp\s*\d", t) and ("تحقق" in text or "بوم" in text or "boom" in t or "✅" in text):
         return True
     return False
 
+def get_symbol(deal_id):
+    if "-" in deal_id:
+        return deal_id.split("-", 1)[1].rsplit("-", 1)[0]
+    return deal_id
+
 def build_report(deal_id, entry_text, update_text):
-    parts = deal_id.split("-")
-    symbol = parts[1] if len(parts) >= 2 else ""
-    if "ستوب" in update_text or "STOP" in update_text.upper():
+    symbol = get_symbol(deal_id)
+    if "ضرب الستوب" in update_text or "ضرب ستوب" in update_text:
         m2 = re.search(r"SL.*?:\s*([0-9.]+)", entry_text)
         tp_price = m2.group(1) if m2 else ""
         return f"[{deal_id}]\n🟥⬜⬜⬜ 0%\n________________\n🔥 ضرب الستوب 🛑\n💰 {tp_price} | {symbol}\n________________\n🔥 معوضين خير، القادم أقوى"
@@ -70,80 +71,35 @@ def build_add_btn(command, chat_id, btn_text):
     return {"inline_keyboard": [[{"text": btn_text, "callback_data": json.dumps({"command": command, "id": str(chat_id)})}]]}
 
 def handle_telegram_update(data):
-    global last_deal_text, last_deal_ids
     mcm = data.get("my_chat_member")
     if mcm:
-        chat = mcm.get("chat", {})
-        new_member = mcm.get("new_chat_member", {})
-        status = new_member.get("status", "")
-        chat_type = chat.get("type", "")
-        chat_id = str(chat.get("id", ""))
-        title = chat.get("title", "")
+        chat = mcm.get("chat", {}); new_member = mcm.get("new_chat_member", {}); status = new_member.get("status", ""); chat_type = chat.get("type", ""); chat_id = str(chat.get("id", "")); title = chat.get("title", "")
         if status in ("administrator", "member") and CHAT_ID:
             msg = f"chat Id = {chat_id}\ntitle = {title}\nchat type = {chat_type}"
-            if chat_type == "channel":
-                if chat_id not in CHANNEL_IDS:
-                    send_msg(CHAT_ID, msg, build_add_btn("add_channel", chat_id, "إضغط هنا لإرسال التنبيهات للقناة 📢"))
-            elif chat_type in ("group", "supergroup"):
-                if chat_id not in CHANNEL_IDS:
-                    send_msg(CHAT_ID, msg, build_add_btn("add_group", chat_id, "إضغط هنا لإرسال التنبيهات للمجموعة 📢"))
+            if chat_type == "channel" and chat_id not in CHANNEL_IDS:
+                send_msg(CHAT_ID, msg, build_add_btn("add_channel", chat_id, "إضغط هنا لإرسال التنبيهات للقناة 📢"))
+            elif chat_type in ("group", "supergroup") and chat_id not in CHANNEL_IDS:
+                send_msg(CHAT_ID, msg, build_add_btn("add_group", chat_id, "إضغط هنا لإرسال التنبيهات للمجموعة 📢"))
         return True
     cb = data.get("callback_query")
     if cb:
-        try:
-            d = json.loads(cb.get("data", "{}"))
-        except:
-            d = {}
-        cmd = d.get("command")
-        target_id = str(d.get("id", ""))
-        from_id = str(cb.get("from", {}).get("id", ""))
-        if CHAT_ID and from_id != str(CHAT_ID):
-            return True
+        try: d = json.loads(cb.get("data", "{}"))
+        except: d = {}
+        cmd = d.get("command"); target_id = str(d.get("id", "")); from_id = str(cb.get("from", {}).get("id", ""))
+        if CHAT_ID and from_id != str(CHAT_ID): return True
         if cmd == "add_channel":
-            if target_id not in CHANNEL_IDS:
-                CHANNEL_IDS.append(target_id)
-            send_msg(CHAT_ID, "✅ تم إضافة القناة بنجاح, سيتم إرسال التنبيهات إلى القناة (تأكد من إعطاء البوت الصلاحيات)")
+            if target_id not in CHANNEL_IDS: CHANNEL_IDS.append(target_id)
+            send_msg(CHAT_ID, "✅ تم إضافة القناة بنجاح")
         elif cmd == "add_group":
-            if target_id not in CHANNEL_IDS:
-                CHANNEL_IDS.append(target_id)
-            send_msg(CHAT_ID, "✅ تم إضافة المجموعة بنجاح, سيتم إرسال التنبيهات إلى المجموعة (تأكد من إعطاء البوت الصلاحيات)")
-        elif cmd == "del_channel":
-            if target_id in CHANNEL_IDS:
-                CHANNEL_IDS.remove(target_id)
-                send_msg(CHAT_ID, "تم حذف معرف القناة بنجاح 👍")
-            else:
-                send_msg(CHAT_ID, "ليس هناك قناة لحذفها!!! ☹")
-        elif cmd == "del_group":
-            if target_id in CHANNEL_IDS:
-                CHANNEL_IDS.remove(target_id)
-                send_msg(CHAT_ID, "تم حذف معرف المجموعة بنجاح 👍")
-            else:
-                send_msg(CHAT_ID, "ليس هناك مجموعة لحذفها!!! ☹")
+            if target_id not in CHANNEL_IDS: CHANNEL_IDS.append(target_id)
+            send_msg(CHAT_ID, "✅ تم إضافة المجموعة بنجاح")
+        elif cmd in ("del_channel", "del_group"):
+            if target_id in CHANNEL_IDS: CHANNEL_IDS.remove(target_id); send_msg(CHAT_ID, "تم الحذف 👍")
         return True
-    msg = data.get("message", {})
-    text = (msg.get("text") or "").strip()
-    chat_id = str(msg.get("chat", {}).get("id", ""))
-    if text == "/start":
-        send_msg(chat_id, "جاهز لاستقبال التنبيهات 🙂")
-        return True
+    msg = data.get("message", {}); text = (msg.get("text") or "").strip(); chat_id = str(msg.get("chat", {}).get("id", ""))
+    if text == "/start": send_msg(chat_id, "جاهز 🙂"); return True
     if text == "/settings":
-        buttons = []
-        for ch in CHANNEL_IDS:
-            buttons.append([{"text": f"❎ حذف {ch}", "callback_data": json.dumps({"command": "del_group" if str(ch).startswith("-") and len(str(ch))>10 else "del_channel", "id": str(ch)})}])
-        if buttons:
-            send_msg(chat_id, "بماذا أخدمك؟ 🙂", {"inline_keyboard": buttons})
-        else:
-            send_msg(chat_id, "لا يوجد لديك قناة أو مجموعة مضافة ☹")
-        return True
-    # يدوي احتياط، بس الأساسي توماتيك
-    if text in ["/هدف1", "/هدف2", "/هدف3", "/هدف4", "/ستوب"]:
-        if last_deal_text and CHANNEL_IDS:
-            deal_id = get_deal_id(last_deal_text) or ""
-            reply_map = deals.get(deal_id, last_deal_ids)
-            fake = "ضرب الستوب" if "ستوب" in text else f"TP{text.replace('/هدف','')} تحقق"
-            report = build_report(deal_id, last_deal_text, fake)
-            send_to_all_channels(report, reply_to_map=reply_map)
-            requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": "تم ✅"})
+        send_msg(chat_id, "القنوات: " + ",".join(CHANNEL_IDS) if CHANNEL_IDS else "لا يوجد")
         return True
     return True
 
@@ -153,16 +109,12 @@ def webhook():
     raw = request.get_data(as_text=True) or ""
     if '"update_id"' in raw or '"my_chat_member"' in raw or '"callback_query"' in raw or '"channel_post"' in raw:
         data = request.get_json(force=True, silent=True) or {}
-        if "channel_post" in data or "edited_channel_post" in data:
-            return jsonify({"ok": True})
-        handle_telegram_update(data)
-        return jsonify({"ok": True})
+        if "channel_post" in data or "edited_channel_post" in data: return jsonify({"ok": True})
+        handle_telegram_update(data); return jsonify({"ok": True})
     text = raw.strip()
-    if not text:
-        return jsonify({"ok": True})
+    if not text: return jsonify({"ok": True})
     deal_id = get_deal_id(text)
     if deal_id and is_update(text):
-        # توماتيك: هدف او ستوب يرد على نفس صفقة الدخول
         entry_text = deal_texts.get(deal_id, last_deal_text)
         reply_map = deals.get(deal_id, last_deal_ids)
         report = build_report(deal_id, entry_text, text)
@@ -177,8 +129,7 @@ def webhook():
     return jsonify({"ok": True})
 
 @app.route("/", methods=["GET"])
-def home():
-    return "Bot is running"
+def home(): return "Bot is running"
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
