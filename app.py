@@ -9,7 +9,9 @@ CHANNEL_ID = os.environ.get("CHANNEL_ID", "")
 CHANNEL_IDS = [c.strip() for c in CHANNEL_ID.split(",") if c.strip()]
 URL = f"https://api.telegram.org/bot{TOKEN}/"
 
+# هنا نحفظ كل صفقة لحالها: ID -> {رسالة الدخول, نص الدخول}
 deals = {}
+deal_texts = {}
 last_deal_text = ""
 last_deal_ids = {}
 
@@ -38,10 +40,39 @@ def send_msg(chat_id, text, reply_markup=None):
 
 def get_deal_id(text):
     m = re.search(r"\[ID:([^\]]+)\]", text)
-    return m.group(1) if m else None
+    return m.group(1).strip() if m else None
 
 def is_update(text):
-    return any(x in text for x in ["TP1 تحقق", "TP2 تحقق", "TP3 تحقق", "TP4 تحقق", "ضرب الستوب", "STOP", "بوممم", "فول مارك"])
+    t = text.lower()
+    # يقبل أي صيغة: TP1 تحقق / تحقق TP1 / بووومم / ضرب الستوب / STOP
+    if "ضرب الستوب" in text or "ضرب ستوب" in text or "stop" in t:
+        return True
+    if re.search(r"tp\s*\d", t) and ("تحقق" in text or "بوم" in text or "boom" in t or "✅" in text):
+        return True
+    if "tp1 تحقق" in text or "tp2 تحقق" in text or "tp3 تحقق" in text or "tp4 تحقق" in text:
+        return True
+    return False
+
+def build_report(deal_id, entry_text, update_text):
+    # نطلع العملة من الـ ID
+    parts = deal_id.split("-")
+    symbol = parts[1] if len(parts) >= 2 else ""
+
+    # ستوب ولا هدف؟
+    if "ستوب" in update_text or "STOP" in update_text.upper():
+        m2 = re.search(r"SL.*?:\s*([0-9.]+)", entry_text)
+        tp_price = m2.group(1) if m2 else ""
+        return f"[{deal_id}]\n🟥⬜⬜⬜ 0%\n________________\n🔥 ضرب الستوب 🛑\n💰 {tp_price} | {symbol}\n________________\n🔥 معوضين خير، القادم أقوى"
+
+    # رقم الهدف
+    m_tp = re.search(r"TP\s*(\d)", update_text, re.IGNORECASE)
+    num = m_tp.group(1) if m_tp else "1"
+    m2 = re.search(rf"TP{num}.*?:\s*([0-9.]+)", entry_text)
+    tp_price = m2.group(1) if m2 else ""
+    bottoms = {"1": "🔥 بداية الغيث، اللي برا راح عليه\n👀 تابع القادم أقوى", "2": "🍾 من دخل معنا كسب\n🚀 باقي هدفين، لا تفوتك", "3": "🔥 قريبا نخلص، اللي ما دخل ندمان\n🚀 باقي هدف", "4": "🔥 قريبا نخلص، اللي ما دخل ندمان\n🚀 باقي هدف"}
+    bars = {"1": ("🟩⬜⬜⬜", "25%"), "2": ("🟩🟩⬜⬜", "50%"), "3": ("🟩🟩🟩⬜", "75%"), "4": ("🟩🟩🟩🟩", "100%")}
+    bar, pct = bars.get(num, ("🟩⬜⬜⬜", "25%"))
+    return f"[{deal_id}]\n{bar} {pct}\n________________\n🔥 بوممم 🎯 TP{num} تحقق ✅ 🔥\n💰 {tp_price} | {symbol}\n________________\n{bottoms.get(num, '')}"
 
 def build_add_btn(command, chat_id, btn_text):
     return {"inline_keyboard": [[{"text": btn_text, "callback_data": json.dumps({"command": command, "id": str(chat_id)})}]]}
@@ -118,23 +149,14 @@ def handle_telegram_update(data):
     if text in ["/هدف1", "/هدف2", "/هدف3", "/هدف4", "/ستوب"]:
         if last_deal_text and CHANNEL_IDS:
             deal_id = get_deal_id(last_deal_text) or ""
-            symbol = ""
-            parts = deal_id.split("-")
-            if len(parts) >= 2:
-                symbol = parts[1]
+            # أهم سطر: نجيب رقم رسالة الدخول حق نفس الـ ID، مو آخر رسالة بشكل عام
+            reply_map = deals.get(deal_id, last_deal_ids)
             if "ستوب" in text:
-                m2 = re.search(r"SL.*?:\s*([0-9.]+)", last_deal_text)
-                tp_price = m2.group(1) if m2 else ""
-                report = f"[{deal_id}]\n🟥⬜⬜⬜ 0%\n________________\n🔥 ضرب الستوب 🛑\n💰 {tp_price} | {symbol}\n________________\n🔥 معوضين خير، القادم أقوى"
+                fake_update = "ضرب الستوب"
             else:
-                num = text.replace("/هدف", "")
-                m2 = re.search(rf"TP{num}.*?:\s*([0-9.]+)", last_deal_text)
-                tp_price = m2.group(1) if m2 else ""
-                bottoms = {"1": "🔥 بداية الغيث، اللي برا راح عليه\n👀 تابع القادم أقوى", "2": "🍾 من دخل معنا كسب\n🚀 باقي هدفين، لا تفوتك", "3": "🔥 قريبا نخلص، اللي ما دخل ندمان\n🚀 باقي هدف", "4": "🔥 قريبا نخلص، اللي ما دخل ندمان\n🚀 باقي هدف"}
-                bars = {"1": ("🟩⬜⬜⬜", "25%"), "2": ("🟩🟩⬜⬜", "50%"), "3": ("🟩🟩🟩⬜", "75%"), "4": ("🟩🟩🟩🟩", "100%")}
-                bar, pct = bars[num]
-                report = f"[{deal_id}]\n{bar} {pct}\n________________\n🔥 بوممم 🎯 TP{num} تحقق ✅ 🔥\n💰 {tp_price} | {symbol}\n________________\n{bottoms[num]}"
-            send_to_all_channels(report, reply_to_map=last_deal_ids)
+                fake_update = f"TP{text.replace('/هدف','')} تحقق"
+            report = build_report(deal_id, last_deal_text, fake_update)
+            send_to_all_channels(report, reply_to_map=reply_map)
             requests.post(URL + "sendMessage", json={"chat_id": chat_id, "text": "تم ✅"})
         return True
     return True
@@ -154,12 +176,16 @@ def webhook():
         return jsonify({"ok": True})
     deal_id = get_deal_id(text)
     if deal_id and is_update(text):
+        # هدف أو ستوب تلقائي: يأشر على نفس صفقة الدخول
+        entry_text = deal_texts.get(deal_id, last_deal_text)
         reply_map = deals.get(deal_id, last_deal_ids)
-        send_to_all_channels(text, reply_to_map=reply_map)
+        report = build_report(deal_id, entry_text, text)
+        send_to_all_channels(report, reply_to_map=reply_map)
     elif deal_id:
         last_deal_text = text
         last_deal_ids = send_to_all_channels(text)
         deals[deal_id] = last_deal_ids
+        deal_texts[deal_id] = text
     else:
         send_to_all_channels(text)
     return jsonify({"ok": True})
