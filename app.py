@@ -159,12 +159,12 @@ def webhook():
     text = raw.strip()
     if not text: return jsonify({"ok": True})
     deal_id = get_deal_id(text)
-if deal_id and is_update(text):
-    reply_map = deals.get(deal_id, last_deal_ids)
-    # كل التحديثات - ستوب و TP - ترسل مثل ما جاية من تريدينق فيو بدون اعادة صياغة
-    # عشان تجي نفس وزنة محبي 100%
-    send_to_all_channels(text, reply_to_map=reply_map)
-    elif deal_id:
+    if deal_id and is_update(text):
+        reply_map = deals.get(deal_id, last_deal_ids)
+        # كل التحديثات - ستوب و TP - ترسل مثل ما جاية من تريدينق فيو بدون اعادة صياغة
+        # عشان تجي نفس وزنة محبي 100%
+        send_to_all_channels(text, reply_to_map=reply_map)
+        elif deal_id:
         last_deal_text = text
         last_deal_ids = send_to_all_channels(text)
         deals[deal_id] = last_deal_ids
