@@ -14,9 +14,8 @@ last_deal_text = ""
 last_deal_ids = {}
 
 def send_to_all_channels(text, reply_to_map=None):
-    # اذا مافيه قنوات، اطبع في اللوج عشان تعرف
     if not CHANNEL_IDS:
-        print("ERROR: CHANNEL_IDS EMPTY - Bot has no group to send to!")
+        print("ERROR: CHANNEL_IDS EMPTY")
         return {}
     ids = {}
     for ch in CHANNEL_IDS:
@@ -25,11 +24,9 @@ def send_to_all_channels(text, reply_to_map=None):
             payload["reply_to_message_id"] = reply_to_map[ch]
         try:
             r = requests.post(URL + "sendMessage", json=payload, timeout=10).json()
-            print(f"Send to {ch}: {r}")
             if r.get("ok"):
                 ids[ch] = r["result"]["message_id"]
-        except Exception as e:
-            print(f"Send failed {ch}: {e}")
+        except: pass
     return ids
 
 def send_msg(chat_id, text, reply_markup=None):
@@ -53,7 +50,6 @@ def is_update(text):
     return False
 
 def get_symbol(deal_id):
-    # الاصلاح هنا: BTCUSDT-777777 -> يرجع BTCUSDT مو 777777
     if "-" in deal_id:
         return deal_id.split("-", 1)[0]
     return deal_id
@@ -80,16 +76,13 @@ def handle_telegram_update(data):
     mcm = data.get("my_chat_member")
     if mcm:
         chat = mcm.get("chat", {}); new_member = mcm.get("new_chat_member", {}); status = new_member.get("status", ""); chat_type = chat.get("type", ""); chat_id = str(chat.get("id", "")); title = chat.get("title", "")
-        # الاصلاح الرئيسي: اضافة تلقائية بدون زر
-        if status in ("administrator", "member"):
-            if chat_id not in CHANNEL_IDS:
-                CHANNEL_IDS.append(chat_id)
-                print(f"AUTO-ADDED {chat_type} {chat_id} {title}")
-            if CHAT_ID:
-                msg = f"✅ تم ربط القروب تلقائياً\nchat Id = {chat_id}\ntitle = {title}\nchat type = {chat_type}"
-                send_msg(CHAT_ID, msg)
-            # ارسل رسالة تأكيد داخل القروب نفسه
-            send_msg(chat_id, "✅ تم ربط القروب، البوت جاهز يرسل التنبيهات هنا 📢")
+        # يدوي فقط - ما يضيف الا اذا ضغطت الزر
+        if status in ("administrator", "member") and CHAT_ID:
+            msg = f"chat Id = {chat_id}\ntitle = {title}\nchat type = {chat_type}"
+            if chat_type == "channel" and chat_id not in CHANNEL_IDS:
+                send_msg(CHAT_ID, msg, build_add_btn("add_channel", chat_id, "إضغط هنا لإرسال التنبيهات للقناة 📢"))
+            elif chat_type in ("group", "supergroup") and chat_id not in CHANNEL_IDS:
+                send_msg(CHAT_ID, msg, build_add_btn("add_group", chat_id, "إضغط هنا لإرسال التنبيهات للمجموعة 📢"))
         return True
     cb = data.get("callback_query")
     if cb:
@@ -110,7 +103,7 @@ def handle_telegram_update(data):
     if text == "/start": send_msg(chat_id, "جاهز 🙂"); return True
     if text == "/id": send_msg(chat_id, f"chat Id = {chat_id}"); return True
     if text == "/settings":
-        send_msg(chat_id, "القنوات: " + ",".join(CHANNEL_IDS) if CHANNEL_IDS else "لا يوجد - اضف البوت للقروب عشان يربط تلقائي")
+        send_msg(chat_id, "القنوات: " + ",".join(CHANNEL_IDS) if CHANNEL_IDS else "لا يوجد")
         return True
     return True
 
