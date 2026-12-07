@@ -161,7 +161,7 @@ def webhook():
     if not text: return jsonify({"ok": True})
     deal_id = get_deal_id(text)
     if deal_id and is_update(text):
-        reply_map = deals.get(deal_id, last_deal_ids)
+        reply_map = deals.get(deal_id)
         send_to_all_channels(text, reply_to_map=reply_map)
     elif deal_id:
         last_deal_text = text
