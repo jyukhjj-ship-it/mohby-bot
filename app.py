@@ -61,7 +61,7 @@ def is_update(text):
 
 def get_symbol(deal_id):
     if "-" in deal_id:
-        return deal_id.split("-", 1)[0]
+        return deal_id.split("-", 1)[1]
     return deal_id
 
 def build_report(deal_id, entry_text, update_text):
