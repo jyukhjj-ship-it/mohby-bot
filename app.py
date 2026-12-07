@@ -11,6 +11,7 @@ URL = f"https://api.telegram.org/bot{TOKEN}/"
 # حفظ القروبات والقنوات بشكل منفصل + اسماءها
 GROUP_IDS = []
 CHAT_TITLES = {}
+PRIVATE_ID = ""
 
 deals = {}
 deal_texts = {}
@@ -31,10 +32,11 @@ def send_to_all_channels(text, reply_to_map=None):
             if r.get("ok"):
                 ids[ch] = r["result"]["message_id"]
         except: pass
-    # يرسل لك بالخاص بعد، بدون ما يلمس القناة
-    if CHAT_ID and str(CHAT_ID) not in CHANNEL_IDS:
+    # يرسل لك بالخاص توماتيك، بدون ريندر
+    target = PRIVATE_ID or CHAT_ID
+    if target and str(target) not in CHANNEL_IDS:
         try:
-            requests.post(URL + "sendMessage", json={"chat_id": str(CHAT_ID), "text": text}, timeout=10)
+            requests.post(URL + "sendMessage", json={"chat_id": str(target), "text": text}, timeout=10)
         except: pass
     return ids
 
@@ -88,6 +90,7 @@ def build_add_btn(command, chat_id, btn_text):
     return {"inline_keyboard": [[{"text": btn_text, "callback_data": json.dumps({"command": command, "id": str(chat_id)})}]]}
 
 def handle_telegram_update(data):
+    global PRIVATE_ID
     mcm = data.get("my_chat_member")
     if mcm:
         chat = mcm.get("chat", {}); new_member = mcm.get("new_chat_member", {}); status = new_member.get("status", ""); chat_type = chat.get("type", ""); chat_id = str(chat.get("id", "")); title = chat.get("title", "")
@@ -141,7 +144,9 @@ def handle_telegram_update(data):
             send_msg(CHAT_ID, f"تم حذف المجموعة 👍\n{target_id}")
         return True
     msg = data.get("message", {}); text = (msg.get("text") or "").strip(); chat_id = str(msg.get("chat", {}).get("id", ""))
-    if text == "/start": send_msg(chat_id, "جاهز 🙂"); return True
+    if text == "/start":
+        PRIVATE_ID = chat_id
+        send_msg(chat_id, "جاهز 🙂"); return True
     if text == "/id": send_msg(chat_id, f"chat Id = {chat_id}"); return True
     if text == "/settings":
         if str(chat_id) != str(CHAT_ID):
