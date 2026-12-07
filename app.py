@@ -31,6 +31,11 @@ def send_to_all_channels(text, reply_to_map=None):
             if r.get("ok"):
                 ids[ch] = r["result"]["message_id"]
         except: pass
+    # يرسل لك بالخاص بعد، بدون ما يلمس القناة
+    if CHAT_ID and str(CHAT_ID) not in CHANNEL_IDS:
+        try:
+            requests.post(URL + "sendMessage", json={"chat_id": str(CHAT_ID), "text": text}, timeout=10)
+        except: pass
     return ids
 
 def send_msg(chat_id, text, reply_markup=None):
