@@ -46,10 +46,16 @@ def get_deal_id(text):
 def is_update(text):
     if "دخول" in text or "صفقة جديدة" in text:
         return False
-    t = text.lower()
+    t = text.lower().strip()
+    if t in ["tp 1", "tp 2", "tp 3", "tp 4", "tp1", "tp2", "tp3", "tp4", "sl", "tp", "exit"]:
+        return True
+    if re.search(r"^(tp\s*\d|sl)$", t):
+        return True
     if "ضرب الستوب" in text or "ضرب ستوب" in text:
         return True
     if re.search(r"tp\s*\d", t) and ("تحقق" in text or "بوم" in text or "boom" in t or "✅" in text):
+        return True
+    if re.search(r"tp\s*\d", t):
         return True
     return False
 
